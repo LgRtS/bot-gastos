@@ -1,5 +1,5 @@
--- Schema consolidado (v3) para instalações novas.
--- Se você já usa o banco da v2 (schema.sql antigo + atualizacao.sql), execute apenas atualizacao_v3.sql.
+-- Schema consolidado (v4) para instalações novas.
+-- Se você já usa o banco da v3, execute apenas atualizacao_v4.sql.
 
 CREATE TABLE IF NOT EXISTS lancamentos (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -20,6 +20,12 @@ CREATE TABLE IF NOT EXISTS cartoes (
   nome_chave TEXT UNIQUE,
   dia INTEGER NOT NULL CHECK (dia BETWEEN 1 AND 31),
   antecedencia INTEGER NOT NULL DEFAULT 3 CHECK (antecedencia BETWEEN 0 AND 20)
+);
+
+CREATE TABLE IF NOT EXISTS orcamentos (
+  categoria_chave TEXT PRIMARY KEY,
+  categoria TEXT NOT NULL,
+  limite_centavos INTEGER NOT NULL CHECK (limite_centavos > 0)
 );
 
 CREATE TABLE IF NOT EXISTS processadas (

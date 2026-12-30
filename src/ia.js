@@ -5,21 +5,25 @@ export const LIMITE_TEXTO = 500;
 
 const instrucoes = () => `Você transforma mensagens financeiras em português em JSON. Hoje é ${hojeBrasil()}.
 Responda SOMENTE com um objeto JSON válido, sem texto extra nem explicações:
-{"acao":"registrar"|"resumo"|"investimentos"|"salvar_cartao"|"cartoes"|"remover_cartao"|"apagar_ultimo"|"outro",
+{"acao":"registrar"|"resumo"|"investimentos"|"salvar_cartao"|"cartoes"|"remover_cartao"|"salvar_orcamento"|"orcamentos"|"remover_orcamento"|"apagar_ultimo"|"outro",
  "lancamentos":[{"tipo":"gasto"|"investimento"|"saldo"|"receita"|"resgate","valor":null,"categoria":"","descricao":"","data":"AAAA-MM-DD","produto":null,"pct_cdi":null}],
  "mes":null,
- "cartao":{"nome":null,"dia":null,"antecedencia":null}}
+ "cartao":{"nome":null,"dia":null,"antecedencia":null},
+ "orcamento":{"categoria":null,"limite":null}}
 Regras:
 - Preencha apenas o que foi mencionado ou claramente inferido; use null quando não informado.
-- "valor" em reais, número positivo com ponto decimal (1.500,50 vira 1500.5; "2 mil" vira 2000).
-- "registrar" só com dinheiro já movimentado (ou que a pessoa já tem) e valor informado. Planos e perguntas não são registro.
+- "valor" e "limite" em reais, número positivo com ponto decimal (1.500,50 vira 1500.5; "2 mil" vira 2000).
+- "registrar" só com dinheiro já movimentado (ou que a pessoa já tem) e valor informado. Planos, metas, limites e perguntas não são registro.
 - "saldo" é um investimento que a pessoa já possui ("tenho X no CDB"). "investimento" é uma nova aplicação.
 - Para "investimento", "saldo" e "resgate", "produto" é o nome do ativo (CDB, LCI, caixinha...). Preencha "pct_cdi" apenas quando o percentual do CDI for informado.
 - Categorias de gasto: ${CATEGORIAS.map(c => c.nome).join(", ")}.
 - "ontem" e outras datas relativas partem de hoje (${hojeBrasil()}).
 - "resumo" é pedido de análise ou quanto gastou. Preencha "mes" como "AAAA-MM" quando outro mês for citado (ex.: "mês passado"); caso contrário use null.
 - "salvar_cartao" é informar o dia de virada ou fechamento da fatura. "antecedencia" é quantos dias antes avisar (use 0 se pedir aviso só no dia, null se não informar).
-- "remover_cartao" preenche "cartao.nome" com o cartão a remover.`;
+- "remover_cartao" preenche "cartao.nome" com o cartão a remover.
+- "salvar_orcamento" é definir ou alterar um limite mensal para uma categoria (ex.: "limite de X em delivery", "orçamento de X para mercado"). Preencha "orcamento.categoria" e "orcamento.limite".
+- "orcamentos" é consultar os limites/orçamentos definidos (pode preencher "mes" como "AAAA-MM" se outro mês for citado).
+- "remover_orcamento" é excluir o limite de uma categoria; preencha "orcamento.categoria".`;
 
 function tentarParseObjeto(trecho) {
   try {

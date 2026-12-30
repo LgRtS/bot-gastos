@@ -66,3 +66,6 @@ export const porNome = nome => {
 };
 
 export const icone = nome => porNome(nome)?.icone ?? "📦";
+
+export const normalizarCategoria = categoria =>
+  porNome(categoria)?.nome ?? categorizar(categoria) ?? "Outros";

@@ -1,5 +1,6 @@
 import { categorizar, porNome, icone, simplificar } from "./categorias.js";
 import { hojeBrasil, reais, dataBR, dataValida, escapar, LINHA } from "./formato.js";
+import { verificarAlertasOrcamento } from "./orcamentos.js";
 
 const TIPOS = {
   gasto:        { icone: "💸", titulo: "Gasto" },
@@ -53,6 +54,7 @@ export async function registrar(lista, texto, id, env) {
   const blocos = [];
   const comandos = [];
   const cacheLote = new Map();
+  const gastosDoLote = new Map();
 
   for (const item of validos) {
     const data = dataValida(item.data) ? item.data : hojeBrasil();
@@ -65,6 +67,10 @@ export async function registrar(lista, texto, id, env) {
     const pct = await percentualCdi(item, produtoChave, cacheLote, env);
 
     if (produtoChave && pct !== null) cacheLote.set(produtoChave, pct);
+    if (item.tipo === "gasto") {
+      const chaveLote = `${data.slice(0, 7)}|${simplificar(categoria)}`;
+      gastosDoLote.set(chaveLote, (gastosDoLote.get(chaveLote) ?? 0) + centavos);
+    }
 
     const tipo = TIPOS[item.tipo];
     const detalhe = produto
@@ -80,7 +86,13 @@ export async function registrar(lista, texto, id, env) {
   }
 
   await env.DB.batch(comandos);
-  return `✅ <b>Anotado!</b>\n${LINHA}\n${blocos.join("\n\n")}`;
+
+  let resposta = `✅ <b>Anotado!</b>\n${LINHA}\n${blocos.join("\n\n")}`;
+  const alertas = await verificarAlertasOrcamento(gastosDoLote, env);
+  if (alertas.length) {
+    resposta += `\n\n${LINHA}\n${alertas.join("\n\n")}`;
+  }
+  return resposta;
 }
 
 export async function apagarUltimo(env) {
