@@ -1,5 +1,5 @@
 // Decide o que fazer com cada mensagem.
-import { interpretar } from "./ia.js";
+import { interpretar, LIMITE_TEXTO } from "./ia.js";
 import { registrar, apagarUltimo } from "./lancamentos.js";
 import { resumo } from "./resumo.js";
 import { investimentos } from "./investimentos.js";
@@ -38,18 +38,28 @@ const ATALHOS = {
 };
 
 export async function executar(texto, id, env) {
-  const comando = simplificar(texto).replace(/^[^a-z/]+/, "").replace(/^\//, "").trim();
+  const comando = simplificar(texto)
+    .replace(/^[^a-z/]+/, "")
+    .replace(/^\//, "")
+    .replace(/@\S+$/, "")
+    .trim();
   if (Object.hasOwn(ATALHOS, comando)) return ATALHOS[comando](env);
 
   const pedido = await interpretar(texto, env);
-  switch (pedido.acao) {
-    case "registrar":      return registrar(pedido.lancamentos, texto, id, env);
-    case "resumo":         return resumo(pedido.mes, env);
-    case "investimentos":  return investimentos(env);
-    case "salvar_cartao":  return salvarCartao(pedido.cartao, env);
-    case "cartoes":        return listarCartoes(env);
-    case "remover_cartao": return removerCartao(pedido.cartao?.nome, env);
-    case "apagar_ultimo":  return apagarUltimo(env);
+  let resposta;
+  switch (pedido?.acao) {
+    case "registrar":      resposta = await registrar(pedido.lancamentos, texto, id, env); break;
+    case "resumo":         resposta = await resumo(pedido.mes, env); break;
+    case "investimentos":  resposta = await investimentos(env); break;
+    case "salvar_cartao":  resposta = await salvarCartao(pedido.cartao, env); break;
+    case "cartoes":        resposta = await listarCartoes(env); break;
+    case "remover_cartao": resposta = await removerCartao(pedido.cartao?.nome, env); break;
+    case "apagar_ultimo":  resposta = await apagarUltimo(env); break;
     default:               return `🤔 Não entendi.\n\n${AJUDA}`;
   }
+
+  if (texto.length > LIMITE_TEXTO && pedido?.acao === "registrar") {
+    resposta += `\n\n⚠️ <i>Sua mensagem passou de ${LIMITE_TEXTO} caracteres; apenas o início foi analisado.</i>`;
+  }
+  return resposta;
 }
