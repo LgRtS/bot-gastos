@@ -1,5 +1,6 @@
 // Dias de virada da fatura e alertas.
 import { enviar } from "./telegram.js";
+import { simplificar } from "./categorias.js";
 import { hojeBrasil, dataBR, escapar, LINHA } from "./formato.js";
 
 const DIA_MS = 86_400_000;
@@ -19,21 +20,39 @@ const prazo = faltam => faltam === 0 ? "é hoje" : faltam === 1 ? "é amanhã" :
 
 const todos = async env => (await env.DB.prepare("SELECT * FROM cartoes ORDER BY nome").all()).results;
 
-export async function salvarCartao(cartao = {}, env) {
-  const nome = String(cartao.nome || "Cartão BB").trim();
-  const dia = Number(cartao.dia);
+const chaveDe = cartao => cartao.nome_chave || simplificar(cartao.nome);
+
+export async function salvarCartao(cartao, env) {
+  const c = cartao && typeof cartao === "object" ? cartao : {};
+  const nome = String(c.nome ?? "").trim() || "Cartão";
+  const chave = simplificar(nome);
+  const dia = Number(c.dia);
   if (!Number.isInteger(dia) || dia < 1 || dia > 31) {
     return "🤔 Qual o dia da virada? Ex.: <i>a fatura do Ourocard vira dia 5</i>";
   }
-  const pedida = Number(cartao.antecedencia);
-  const antecedencia = Number.isInteger(pedida) && pedida > 0 && pedida <= 20 ? pedida : 3;
 
-  await env.DB.prepare(
-    "INSERT INTO cartoes (nome, dia, antecedencia) VALUES (?,?,?) ON CONFLICT(nome) DO UPDATE SET dia = excluded.dia, antecedencia = excluded.antecedencia"
-  ).bind(nome, dia, antecedencia).run();
+  // Trata null/undefined/"" explicitamente para não virar Number(null) === 0
+  const pedida = c.antecedencia === null || c.antecedencia === undefined || c.antecedencia === ""
+    ? NaN
+    : Number(c.antecedencia);
+  const antecedencia = Number.isInteger(pedida) && pedida >= 0 && pedida <= 20 ? pedida : 3;
+
+  const existente = (await todos(env)).find(item => chaveDe(item) === chave);
+  if (existente) {
+    await env.DB.prepare(
+      "UPDATE cartoes SET nome = ?, nome_chave = ?, dia = ?, antecedencia = ? WHERE nome = ?"
+    ).bind(nome, chave, dia, antecedencia, existente.nome).run();
+  } else {
+    await env.DB.prepare(
+      "INSERT INTO cartoes (nome, nome_chave, dia, antecedencia) VALUES (?,?,?,?) ON CONFLICT(nome) DO UPDATE SET nome_chave = excluded.nome_chave, dia = excluded.dia, antecedencia = excluded.antecedencia"
+    ).bind(nome, chave, dia, antecedencia).run();
+  }
 
   const { data, faltam } = proximaVirada(dia);
-  return `💳 <b>${escapar(nome)} salvo!</b>\n🗓️ Próxima virada: ${dataBR(data)} (${prazo(faltam)})\n🔔 Aviso ${antecedencia} dia(s) antes`;
+  const avisoTexto = antecedencia === 0
+    ? "🔔 Aviso no dia da virada"
+    : `🔔 Aviso ${antecedencia} dia(s) antes (e na véspera/no dia)`;
+  return `💳 <b>${escapar(nome)} salvo!</b>\n🗓️ Próxima virada: ${dataBR(data)} (${prazo(faltam)})\n${avisoTexto}`;
 }
 
 export async function listarCartoes(env) {
@@ -47,17 +66,29 @@ export async function listarCartoes(env) {
 }
 
 export async function removerCartao(nome, env) {
-  const r = await env.DB.prepare("DELETE FROM cartoes WHERE lower(nome) = lower(?)").bind(String(nome ?? "")).run();
-  return r.meta.changes ? "🗑️ Cartão removido." : "Não encontrei esse cartão. Toque em 💳 Cartões para ver os nomes.";
+  const chave = simplificar(nome);
+  if (!chave) return "Não encontrei esse cartão. Toque em 💳 Cartões para ver os nomes.";
+  const existente = (await todos(env)).find(item => chaveDe(item) === chave);
+  if (!existente) return "Não encontrei esse cartão. Toque em 💳 Cartões para ver os nomes.";
+  await env.DB.prepare("DELETE FROM cartoes WHERE nome = ?").bind(existente.nome).run();
+  return `🗑️ Cartão <b>${escapar(existente.nome)}</b> removido.`;
 }
 
-// Avisa na antecedência escolhida, na véspera e no dia
+// Avisa na antecedência escolhida, na véspera e no dia (ou só no dia se antecedencia = 0)
 export async function avisarViradas(env, hoje = hojeBrasil()) {
   if (!env.MEU_CHAT_ID) return;
   for (const c of await todos(env)) {
     const { data, faltam } = proximaVirada(c.dia, hoje);
-    if (![c.antecedencia, 1, 0].includes(faltam)) continue;
-    await enviar(env.MEU_CHAT_ID,
-      `🔔 <b>A fatura do ${escapar(c.nome)} vira ${prazo(faltam)}</b>\n🗓️ ${dataBR(data)}`, env);
+    const diasAviso = c.antecedencia === 0 ? [0] : [c.antecedencia, 1, 0];
+    if (!diasAviso.includes(faltam)) continue;
+    try {
+      await enviar(
+        env.MEU_CHAT_ID,
+        `🔔 <b>A fatura do ${escapar(c.nome)} vira ${prazo(faltam)}</b>\n🗓️ ${dataBR(data)}`,
+        env
+      );
+    } catch (erro) {
+      console.error(`Erro ao avisar cartão ${c.nome}:`, erro.message);
+    }
   }
 }
