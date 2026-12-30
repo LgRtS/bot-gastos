@@ -1,16 +1,18 @@
 // Análise mensal com porcentagem por área.
 import { categorizar, porNome, icone } from "./categorias.js";
-import { hojeBrasil, reais, dataBR, porcento, barra, LINHA } from "./formato.js";
+import { hojeBrasil, reais, dataBR, mesValido, porcento, barra, escapar, LINHA } from "./formato.js";
 
-const mesAnterior = mes => {
+const mesDeslocado = (mes, delta) => {
   const [ano, m] = mes.split("-").map(Number);
-  return new Date(Date.UTC(ano, m - 2, 1)).toISOString().slice(0, 7);
+  return new Date(Date.UTC(ano, m - 1 + delta, 1)).toISOString().slice(0, 7);
 };
 
 async function doMes(mes, env) {
+  const inicio = `${mes}-01`;
+  const fim = `${mesDeslocado(mes, 1)}-01`;
   const { results } = await env.DB.prepare(
-    "SELECT tipo, categoria, SUM(centavos) AS total FROM lancamentos WHERE substr(data,1,7) = ? GROUP BY tipo, categoria"
-  ).bind(mes).all();
+    "SELECT tipo, categoria, SUM(centavos) AS total FROM lancamentos WHERE data >= ? AND data < ? GROUP BY tipo, categoria"
+  ).bind(inicio, fim).all();
 
   const totais = {};
   const areas = new Map();
@@ -25,8 +27,10 @@ async function doMes(mes, env) {
 }
 
 export async function resumo(mes, env) {
-  if (!/^\d{4}-\d{2}$/.test(mes ?? "")) mes = hojeBrasil().slice(0, 7);
-  const [atual, anterior] = await Promise.all([doMes(mes, env), doMes(mesAnterior(mes), env)]);
+  const mesAtual = hojeBrasil().slice(0, 7);
+  if (!mesValido(mes)) mes = mesAtual;
+
+  const [atual, anterior] = await Promise.all([doMes(mes, env), doMes(mesDeslocado(mes, -1), env)]);
   const { gasto = 0, receita = 0, investimento = 0, resgate = 0 } = atual.totais;
   if (!gasto && !receita && !investimento && !resgate) return `📭 Nenhum lançamento em ${dataBR(mes)}.`;
 
@@ -39,18 +43,23 @@ export async function resumo(mes, env) {
   if (gasto) {
     linhas.push("", "<b>Para onde foi o dinheiro</b>");
     for (const [nome, total] of atual.areas) {
-      linhas.push(`${icone(nome)} ${nome} — <b>${porcento(total, gasto)}</b>`);
+      linhas.push(`${icone(nome)} ${escapar(nome)} — <b>${porcento(total, gasto)}</b>`);
       linhas.push(`<code>${barra(total, gasto)}</code> ${reais(total)}`);
     }
 
     linhas.push("", "<b>🔎 Análise</b>");
     const [maior, valor] = atual.areas[0];
-    linhas.push(`• Maior área: ${maior} (${porcento(valor, gasto)})`);
+    linhas.push(`• Maior área: ${escapar(maior)} (${porcento(valor, gasto)})`);
 
     const antes = anterior.totais.gasto;
     if (antes) {
-      const sentido = gasto > antes ? "a mais" : "a menos";
-      linhas.push(`• ${porcento(Math.abs(gasto - antes), antes)} ${sentido} que no mês anterior inteiro`);
+      const referencia = mes === mesAtual ? "no mês anterior inteiro" : "no mês anterior";
+      if (gasto === antes) {
+        linhas.push(`• Mesmo total de gastos que ${referencia}`);
+      } else {
+        const sentido = gasto > antes ? "a mais" : "a menos";
+        linhas.push(`• ${porcento(Math.abs(gasto - antes), antes)} ${sentido} que ${referencia}`);
+      }
     }
     if (receita) linhas.push(`• Os gastos consomem ${porcento(gasto, receita)} da receita`);
   }
