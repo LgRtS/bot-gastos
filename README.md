@@ -150,7 +150,7 @@ O resumo mostra também a maior área, a comparação com o total do mês anteri
 
 ### Alertas de fatura
 
-Um *Cron Trigger* executa o Worker todos os dias às 12h UTC (9h de Brasília). O aviso é enviado na antecedência escolhida (padrão de 3 dias, máximo de 20), na véspera e no dia. Em meses curtos, os dias 29, 30 e 31 passam para o último dia do mês.
+Um *Cron Trigger* executa o Worker todos os dias às 12h UTC (9h de Brasília) para enviar alertas de fatura e limpar registros com mais de 30 dias da tabela `processadas`. O aviso é enviado na antecedência escolhida (padrão de 3 dias, máximo de 20), na véspera e no dia — ou somente no dia, quando definida como `0`. Em meses curtos, os dias 29, 30 e 31 passam para o último dia do mês.
 
 ## 📁 Estrutura do projeto
 
@@ -167,8 +167,9 @@ Um *Cron Trigger* executa o Worker todos os dias às 12h UTC (9h de Brasília). 
 │   ├── cartoes.js        # faturas e alertas
 │   ├── telegram.js       # envio e configuração
 │   └── formato.js        # datas, moeda e barras
-├── schema.sql            # tabelas iniciais
-├── atualizacao.sql       # colunas e tabela da versão 2
+├── schema.sql            # esquema consolidado (v3, instalações novas)
+├── atualizacao.sql       # migração legada v1 → v2
+├── atualizacao_v3.sql    # migração v2 → v3 (chaves, data e índices)
 ├── wrangler.jsonc        # configuração da Cloudflare
 └── package.json
 ```
@@ -177,9 +178,9 @@ Um *Cron Trigger* executa o Worker todos os dias às 12h UTC (9h de Brasília). 
 
 | Tabela | Conteúdo |
 |---|---|
-| `lancamentos` | Tipo, valor, categoria, data, produto, % do CDI e mensagem original |
-| `cartoes` | Nome, dia da virada e antecedência |
-| `processadas` | Identificadores de mensagens já tratadas |
+| `lancamentos` | Tipo, valor, categoria, data, produto, chave normalizada, % do CDI e mensagem original |
+| `cartoes` | Nome, chave normalizada, dia da virada e antecedência |
+| `processadas` | Identificadores e data de processamento (limpos após 30 dias) |
 
 ## 🚀 Instalação
 
@@ -191,7 +192,7 @@ Contas no GitHub, na Cloudflare e no Telegram.
 
 1. **Bot:** no Telegram, converse com o `@BotFather`, envie `/newbot` e guarde o token.
 2. **Repositório:** faça um *fork* ou envie os arquivos para um repositório seu.
-3. **Banco:** na Cloudflare, crie um banco D1 chamado `gastos`. No Console, execute `schema.sql` e depois `atualizacao.sql`.
+3. **Banco:** na Cloudflare, crie um banco D1 chamado `gastos`. Para instalações novas, execute apenas `schema.sql` no Console. Para atualizar um banco existente da v2, execute apenas `atualizacao_v3.sql`.
 4. **Configuração:** em `wrangler.jsonc`, informe o ID do seu banco.
 
    ```jsonc
@@ -218,7 +219,7 @@ Contas no GitHub, na Cloudflare e no Telegram.
    | `WEBHOOK_SECRET` | Senha longa com letras, números, `_` ou `-` |
    | `MEU_CHAT_ID` | Seu ID (veja o passo 8) |
 
-7. **Webhook:** abra `https://SEU-ENDERECO.workers.dev/configurar?chave=SEU_WEBHOOK_SECRET`.
+7. **Webhook:** abra `https://SEU-ENDERECO.workers.dev/configurar?chave=SEU_WEBHOOK_SECRET` (ou, para não deixar o segredo no histórico do navegador, chame `setWebhook` via `curl` diretamente na API do Telegram).
 8. **Identificação:** envie uma mensagem ao bot. Ele informa o seu ID, que deve ser cadastrado em `MEU_CHAT_ID`.
 
 ## 🔒 Segurança e privacidade
@@ -231,7 +232,7 @@ Contas no GitHub, na Cloudflare e no Telegram.
 
 ## ⚠️ Limitações
 
-- Somente mensagens de texto, com até 500 caracteres analisados pela IA
+- Somente mensagens de texto, com até 500 caracteres analisados pela IA (o bot avisa quando uma mensagem de registro excede esse limite)
 - `/apagar` remove um lançamento por vez, o mais recente
 - O bot não associa compras a um cartão nem calcula o total da fatura
 - O rendimento é uma estimativa. O valor oficial é o do banco
@@ -243,6 +244,6 @@ Contas no GitHub, na Cloudflare e no Telegram.
 |---|---|
 | Build falha com `src/index.js was not found` | A pasta `src` precisa estar no repositório |
 | Bot não responde | Logs do Worker, `TELEGRAM_TOKEN` e a rota `/configurar` |
-| Erro ao registrar | Se `atualizacao.sql` foi executado |
+| Erro ao registrar | Se `schema.sql` (novo) ou `atualizacao_v3.sql` (atualização da v2) foi executado |
 | Sem alertas | Linha `triggers` no `wrangler.jsonc` e cartão cadastrado |
 | "Taxa CDI indisponível" | A API do Banco Central não respondeu; tente mais tarde |

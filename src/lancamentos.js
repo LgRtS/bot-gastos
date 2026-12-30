@@ -1,5 +1,5 @@
 import { categorizar, porNome, icone, simplificar } from "./categorias.js";
-import { hojeBrasil, reais, dataBR, escapar, LINHA } from "./formato.js";
+import { hojeBrasil, reais, dataBR, dataValida, escapar, LINHA } from "./formato.js";
 
 const TIPOS = {
   gasto:        { icone: "💸", titulo: "Gasto" },
@@ -17,53 +17,79 @@ function categoriaDe(item, texto, unico) {
   return achada ?? porNome(item.categoria)?.nome ?? "Outros";
 }
 
-async function percentualCdi(item, produto, env) {
+async function percentualCdi(item, produtoChave, cacheLote, env) {
   if (!["investimento", "saldo", "resgate"].includes(item.tipo)) return null;
-  if (Number(item.pct_cdi) > 0) return Number(item.pct_cdi);
+
+  const informado = item.pct_cdi === null || item.pct_cdi === undefined || item.pct_cdi === ""
+    ? NaN
+    : Number(item.pct_cdi);
+  if (Number.isFinite(informado) && informado > 0) return informado;
+
+  // Considera aportes do mesmo produto já processados na mesma mensagem
+  if (cacheLote.has(produtoChave)) return cacheLote.get(produtoChave);
 
   // Sem percentual informado: repete o da última aplicação no mesmo produto
-  const anterior = await env.DB.prepare(
-    "SELECT pct_cdi FROM lancamentos WHERE lower(produto) = lower(?) AND pct_cdi IS NOT NULL ORDER BY id DESC LIMIT 1"
-  ).bind(produto).first();
+  // (inclui fallback para registros antigos ainda sem produto_chave preenchido)
+  const { results } = await env.DB.prepare(
+    "SELECT produto, produto_chave, pct_cdi FROM lancamentos WHERE pct_cdi IS NOT NULL AND (produto_chave = ? OR produto_chave IS NULL) ORDER BY id DESC"
+  ).bind(produtoChave).all();
+
+  const anterior = results.find(r => (r.produto_chave || simplificar(r.produto)) === produtoChave);
   if (anterior) return anterior.pct_cdi;
 
-  return item.tipo !== "resgate" && RENDA_CDI.test(simplificar(produto)) ? 100 : null;
+  return item.tipo !== "resgate" && RENDA_CDI.test(produtoChave) ? 100 : null;
 }
 
-export async function registrar(lista = [], texto, id, env) {
-  const validos = lista.filter(i => Object.hasOwn(TIPOS, i.tipo) && Number.isFinite(i.valor) && i.valor > 0);
+export async function registrar(lista, texto, id, env) {
+  const itens = Array.isArray(lista) ? lista : [];
+  const validos = itens.filter(i =>
+    i && typeof i === "object" &&
+    Object.hasOwn(TIPOS, i.tipo) &&
+    Number.isFinite(i.valor) &&
+    Math.round(i.valor * 100) > 0
+  );
   if (!validos.length) return "🤔 Não encontrei o valor. Ex.: <i>gastei 50 no mercado</i>";
 
   const blocos = [];
   const comandos = [];
+  const cacheLote = new Map();
+
   for (const item of validos) {
-    const data = /^\d{4}-\d{2}-\d{2}$/.test(item.data ?? "") ? item.data : hojeBrasil();
+    const data = dataValida(item.data) ? item.data : hojeBrasil();
     const centavos = Math.round(item.valor * 100);
     const categoria = categoriaDe(item, texto, validos.length === 1);
-    const produto = item.tipo === "gasto" || item.tipo === "receita" ? null : String(item.produto || "Outros").trim();
-    const pct = await percentualCdi(item, produto, env);
+    const produto = item.tipo === "gasto" || item.tipo === "receita"
+      ? null
+      : (String(item.produto ?? "").trim() || "Outros");
+    const produtoChave = produto ? simplificar(produto) : null;
+    const pct = await percentualCdi(item, produtoChave, cacheLote, env);
+
+    if (produtoChave && pct !== null) cacheLote.set(produtoChave, pct);
 
     const tipo = TIPOS[item.tipo];
     const detalhe = produto
       ? `🏷️ ${escapar(produto)}${pct ? ` · ${pct}% do CDI` : ""}`
       : item.tipo === "gasto"
-        ? `${icone(categoria)} ${categoria}`
+        ? `${icone(categoria)} ${escapar(categoria)}`
         : `🏷️ ${escapar(item.descricao || categoria)}`;
     blocos.push(`${tipo.icone} <b>${tipo.titulo}: ${reais(centavos)}</b>\n${detalhe}\n🗓️ ${dataBR(data)}`);
 
     comandos.push(env.DB.prepare(
-      "INSERT INTO lancamentos (tipo, centavos, categoria, descricao, data, original, msg_id, produto, pct_cdi) VALUES (?,?,?,?,?,?,?,?,?)"
-    ).bind(item.tipo, centavos, categoria, String(item.descricao ?? ""), data, texto, id, produto, pct));
+      "INSERT INTO lancamentos (tipo, centavos, categoria, descricao, data, original, msg_id, produto, produto_chave, pct_cdi) VALUES (?,?,?,?,?,?,?,?,?,?)"
+    ).bind(item.tipo, centavos, categoria, String(item.descricao ?? ""), data, texto, id, produto, produtoChave, pct));
   }
+
   await env.DB.batch(comandos);
   return `✅ <b>Anotado!</b>\n${LINHA}\n${blocos.join("\n\n")}`;
 }
 
 export async function apagarUltimo(env) {
   const item = await env.DB.prepare(
-    "DELETE FROM lancamentos WHERE id = (SELECT MAX(id) FROM lancamentos) RETURNING tipo, centavos, categoria"
+    "DELETE FROM lancamentos WHERE id = (SELECT MAX(id) FROM lancamentos) RETURNING tipo, centavos, categoria, descricao, produto, data"
   ).first();
-  return item
-    ? `🗑️ <b>Apagado</b>\n${escapar(item.categoria)} · ${reais(item.centavos)}`
-    : "Não há lançamentos para apagar.";
+  if (!item) return "Não há lançamentos para apagar.";
+
+  const detalhe = item.produto || item.descricao || item.categoria;
+  const extra = detalhe !== item.categoria ? ` · ${escapar(detalhe)}` : "";
+  return `🗑️ <b>Apagado</b>\n${escapar(item.categoria)}${extra} · ${reais(item.centavos)}\n🗓️ ${dataBR(item.data)}`;
 }
