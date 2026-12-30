@@ -1,11 +1,7 @@
-// Análise mensal com porcentagem por área.
-import { categorizar, porNome, icone } from "./categorias.js";
-import { hojeBrasil, reais, dataBR, mesValido, porcento, barra, escapar, LINHA } from "./formato.js";
-
-const mesDeslocado = (mes, delta) => {
-  const [ano, m] = mes.split("-").map(Number);
-  return new Date(Date.UTC(ano, m - 1 + delta, 1)).toISOString().slice(0, 7);
-};
+// Análise mensal com porcentagem por área e status dos orçamentos.
+import { simplificar, icone, normalizarCategoria } from "./categorias.js";
+import { hojeBrasil, reais, dataBR, mesValido, mesDeslocado, porcento, barra, escapar, LINHA } from "./formato.js";
+import { todosOrcamentos } from "./orcamentos.js";
 
 async function doMes(mes, env) {
   const inicio = `${mes}-01`;
@@ -20,7 +16,7 @@ async function doMes(mes, env) {
     totais[tipo] = (totais[tipo] ?? 0) + total;
     if (tipo !== "gasto") continue;
     // Padroniza também os registros feitos pela versão anterior
-    const nome = porNome(categoria)?.nome ?? categorizar(categoria) ?? "Outros";
+    const nome = normalizarCategoria(categoria);
     areas.set(nome, (areas.get(nome) ?? 0) + total);
   }
   return { totais, areas: [...areas].sort((a, b) => b[1] - a[1]) };
@@ -30,7 +26,13 @@ export async function resumo(mes, env) {
   const mesAtual = hojeBrasil().slice(0, 7);
   if (!mesValido(mes)) mes = mesAtual;
 
-  const [atual, anterior] = await Promise.all([doMes(mes, env), doMes(mesDeslocado(mes, -1), env)]);
+  const [atual, anterior, orcamentos] = await Promise.all([
+    doMes(mes, env),
+    doMes(mesDeslocado(mes, -1), env),
+    todosOrcamentos(env)
+  ]);
+  const orcMap = new Map(orcamentos.map(o => [o.categoria_chave, o.limite_centavos]));
+
   const { gasto = 0, receita = 0, investimento = 0, resgate = 0 } = atual.totais;
   if (!gasto && !receita && !investimento && !resgate) return `📭 Nenhum lançamento em ${dataBR(mes)}.`;
 
@@ -45,6 +47,11 @@ export async function resumo(mes, env) {
     for (const [nome, total] of atual.areas) {
       linhas.push(`${icone(nome)} ${escapar(nome)} — <b>${porcento(total, gasto)}</b>`);
       linhas.push(`<code>${barra(total, gasto)}</code> ${reais(total)}`);
+      const limite = orcMap.get(simplificar(nome));
+      if (limite) {
+        const status = total >= limite ? "🚨" : total * 5 >= limite * 4 ? "⚠️" : "🎯";
+        linhas.push(`${status} Limite: ${reais(total)} / ${reais(limite)} (${porcento(total, limite)})`);
+      }
     }
 
     linhas.push("", "<b>🔎 Análise</b>");
