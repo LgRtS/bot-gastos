@@ -1,0 +1,1 @@
+{ "name": "bot-gastos", "private": true, "type": "module", "devDependencies": { "wrangler": "^4" } }

@@ -1,0 +1,14 @@
+{
+  "name": "bot-gastos",
+  "main": "src/index.js",
+  "compatibility_date": "2026-12-01",
+  "observability": { "enabled": true },
+  "ai": { "binding": "AI" },
+  "d1_databases": [
+    { "binding": "DB", "database_name": "gastos", "database_id": "COLE_AQUI_O_ID_DO_BANCO" }
+  ],
+  "vars": {
+    "MODELO": "@cf/google/gemma-4-26b-a4b-it",
+    "GRAPH_VERSION": "v25.0"
+  }
+}
