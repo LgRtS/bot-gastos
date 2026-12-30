@@ -17,6 +17,11 @@ export function dataValida(texto) {
 export const mesValido = texto =>
   typeof texto === "string" && /^\d{4}-(0[1-9]|1[0-2])$/.test(texto);
 
+export const mesDeslocado = (mes, delta) => {
+  const [ano, m] = mes.split("-").map(Number);
+  return new Date(Date.UTC(ano, m - 1 + delta, 1)).toISOString().slice(0, 7);
+};
+
 export const porcento = (parte, total) => {
   const pct = Number.isFinite(total) && total > 0 ? (parte / total) * 100 : 0;
   return `${pct.toLocaleString("pt-BR", { maximumFractionDigits: 1 })}%`;
