@@ -1,4 +1,8 @@
-const BOTOES = [["📊 Resumo", "📈 Investimentos"], ["💳 Cartões", "❓ Ajuda"]];
+const BOTOES = [
+  ["📊 Resumo", "🎯 Orçamentos"],
+  ["📈 Investimentos", "💳 Cartões"],
+  ["❓ Ajuda"]
+];
 const LIMITE_TELEGRAM = 4096;
 
 const chamar = (metodo, corpo, env) =>
@@ -80,6 +84,7 @@ export async function configurar(origem, env) {
   const rComandos = await chamar("setMyCommands", {
     commands: [
       { command: "resumo", description: "Análise dos gastos do mês" },
+      { command: "orcamentos", description: "Limites e gastos por categoria" },
       { command: "investimentos", description: "Posição e rendimento" },
       { command: "cartoes", description: "Viradas de fatura" },
       { command: "apagar", description: "Apagar o último lançamento" },
