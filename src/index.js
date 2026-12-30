@@ -11,69 +11,55 @@ export default {
   async fetch(request, env, ctx) {
     const url = new URL(request.url);
 
-    if (url.pathname === "/privacidade") {
-      return new Response("Bot de uso pessoal. Os dados enviados são usados apenas para registrar as finanças do próprio dono e não são vendidos nem compartilhados para publicidade. As mensagens passam pela Meta (WhatsApp) e pela Cloudflare. Para excluir os dados, o dono apaga o banco de dados.",
-        { headers: { "content-type": "text/plain; charset=utf-8" } });
+    // Abra uma vez no navegador para ligar o Telegram a este Worker
+    if (url.pathname === "/configurar") {
+      if (!env.WEBHOOK_SECRET || url.searchParams.get("chave") !== env.WEBHOOK_SECRET) {
+        return new Response("negado", { status: 403 });
+      }
+      const r = await telegram("setWebhook", {
+        url: `${url.origin}/webhook`,
+        secret_token: env.WEBHOOK_SECRET,
+        allowed_updates: ["message"]
+      }, env);
+      return new Response(await r.text(), { status: r.status, headers: { "content-type": "application/json" } });
     }
     if (url.pathname !== "/webhook") return new Response("Bot no ar");
-
-    // Verificação inicial feita pela Meta
-    if (request.method === "GET") {
-      const ok = url.searchParams.get("hub.mode") === "subscribe" &&
-        url.searchParams.get("hub.verify_token") === env.VERIFY_TOKEN;
-      return new Response(ok ? url.searchParams.get("hub.challenge") : "negado", { status: ok ? 200 : 403 });
-    }
     if (request.method !== "POST") return new Response("método inválido", { status: 405 });
-
-    const corpo = await request.text();
-    if (!(await assinaturaValida(corpo, request.headers.get("x-hub-signature-256"), env.APP_SECRET))) {
-      return new Response("assinatura inválida", { status: 401 });
+    if (!env.WEBHOOK_SECRET || request.headers.get("x-telegram-bot-api-secret-token") !== env.WEBHOOK_SECRET) {
+      return new Response("não autorizado", { status: 401 });
     }
 
-    const dados = JSON.parse(corpo);
-    const mensagens = (dados.entry ?? []).flatMap(e => e.changes ?? []).flatMap(c => c.value?.messages ?? []);
+    const update = await request.json();
     // Responde 200 logo e processa em segundo plano
-    ctx.waitUntil((async () => {
-      for (const m of mensagens) await tratar(m, env);
-    })());
+    if (update.message) ctx.waitUntil(tratar(update, env));
     return new Response("ok");
   }
 };
 
-async function assinaturaValida(corpo, cabecalho, segredo) {
-  if (!cabecalho?.startsWith("sha256=") || !segredo) return false;
-  const enc = new TextEncoder();
-  const chave = await crypto.subtle.importKey("raw", enc.encode(segredo), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
-  const mac = new Uint8Array(await crypto.subtle.sign("HMAC", chave, enc.encode(corpo)));
-  const esperado = "sha256=" + [...mac].map(b => b.toString(16).padStart(2, "0")).join("");
-  if (esperado.length !== cabecalho.length) return false;
-  let dif = 0;
-  for (let i = 0; i < esperado.length; i++) dif |= esperado.charCodeAt(i) ^ cabecalho.charCodeAt(i);
-  return dif === 0;
-}
+async function tratar(update, env) {
+  const msg = update.message;
+  if (msg.chat.type !== "private") return;
 
-// Celulares brasileiros às vezes chegam sem o 9 extra
-export function normalizar(numero) {
-  const n = String(numero ?? "").replace(/\D/g, "");
-  return n.length === 13 && n.startsWith("55") && n[4] === "9" ? n.slice(0, 4) + n.slice(5) : n;
-}
+  // Enquanto MEU_CHAT_ID não existir, o bot só informa o seu ID
+  if (!env.MEU_CHAT_ID) return enviar(msg.chat.id, `Seu ID é ${msg.chat.id}. Cadastre-o como MEU_CHAT_ID.`, env);
+  if (String(msg.chat.id) !== String(env.MEU_CHAT_ID).trim()) return; // só você usa o bot
 
-async function tratar(msg, env) {
-  if (normalizar(msg.from) !== normalizar(env.MEU_NUMERO)) return; // só você usa o bot
-
-  // Evita gravar duas vezes se a Meta reenviar a mesma mensagem
-  const novo = await env.DB.prepare("INSERT OR IGNORE INTO processadas (id) VALUES (?)").bind(msg.id).run();
+  // Evita gravar duas vezes se o Telegram reenviar a mesma mensagem
+  const id = `tg-${update.update_id}`;
+  const novo = await env.DB.prepare("INSERT OR IGNORE INTO processadas (id) VALUES (?)").bind(id).run();
   if (!novo.meta.changes) return;
 
   let resposta;
   try {
-    resposta = msg.type === "text" ? await executar(msg, env) : "Por enquanto só entendo mensagens de texto.";
+    if (!msg.text) resposta = "Por enquanto só entendo mensagens de texto.";
+    else if (msg.text.startsWith("/")) resposta = AJUDA;
+    else resposta = await executar({ id, text: { body: msg.text } }, env);
   } catch (erro) {
     console.error(erro.stack ?? erro);
     resposta = "Deu um erro e não consegui concluir. Tente de novo.";
-    await env.DB.prepare("DELETE FROM processadas WHERE id = ?").bind(msg.id).run();
+    await env.DB.prepare("DELETE FROM processadas WHERE id = ?").bind(id).run();
   }
-  await enviar(msg.from, resposta, env);
+  await enviar(msg.chat.id, resposta, env);
 }
 
 export const hojeBrasil = () => new Intl.DateTimeFormat("en-CA", { timeZone: "America/Sao_Paulo" }).format(new Date());
@@ -143,7 +129,7 @@ async function resumo(mes, env) {
   for (const tipo of ["receita", "gasto", "investimento", "resgate"]) {
     const itens = results.filter(r => r.tipo === tipo);
     if (!itens.length) continue;
-    texto += `\n\n*${tipo}: ${reais(itens.reduce((s, r) => s + r.total, 0))}*`;
+    texto += `\n\n${tipo.toUpperCase()}: ${reais(itens.reduce((s, r) => s + r.total, 0))}`;
     for (const r of itens) texto += `\n• ${r.categoria}: ${reais(r.total)}`;
   }
   return texto;
@@ -154,11 +140,13 @@ async function apagarUltimo(env) {
   return u ? `🗑️ Apagado: ${u.tipo} de ${reais(u.centavos)} (${u.categoria})` : "Não há lançamentos para apagar.";
 }
 
-async function enviar(para, texto, env) {
-  const r = await fetch(`https://graph.facebook.com/${env.GRAPH_VERSION}/${env.PHONE_NUMBER_ID}/messages`, {
-    method: "POST",
-    headers: { authorization: `Bearer ${env.WHATSAPP_TOKEN}`, "content-type": "application/json" },
-    body: JSON.stringify({ messaging_product: "whatsapp", to: para, type: "text", text: { body: texto } })
-  });
+const telegram = (metodo, corpo, env) => fetch(`https://api.telegram.org/bot${env.TELEGRAM_TOKEN}/${metodo}`, {
+  method: "POST",
+  headers: { "content-type": "application/json" },
+  body: JSON.stringify(corpo)
+});
+
+async function enviar(chat_id, text, env) {
+  const r = await telegram("sendMessage", { chat_id, text }, env);
   if (!r.ok) console.error("Falha ao responder:", r.status, await r.text());
 }
