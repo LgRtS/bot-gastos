@@ -2,6 +2,7 @@
   "name": "bot-gastos",
   "main": "src/index.js",
   "compatibility_date": "2026-12-01",
+  "triggers": { "crons": ["0 12 * * *"] },
   "observability": { "enabled": true },
   "ai": { "binding": "AI" },
   "d1_databases": [
