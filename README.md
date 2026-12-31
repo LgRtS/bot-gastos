@@ -23,6 +23,7 @@ Roda na Cloudflare, com o código hospedado no GitHub, usando os planos gratuito
 - Registro por frases livres, inclusive com vários lançamentos na mesma mensagem
 - Categorização por palavras-chave, com apoio de IA
 - Resumo mensal com porcentagem por área
+- Orçamentos mensais por categoria ou em conjunto (várias categorias) com alertas em 80% e 100%
 - Acompanhamento de investimentos atrelados ao CDI
 - Alertas de virada da fatura do cartão
 - Botões e menu de comandos no Telegram
@@ -38,11 +39,17 @@ Roda na Cloudflare, com o código hospedado no GitHub, usando os planos gratuito
 | Resgate | `resgatei 200 do CDB` |
 | Cadastrar cartão | `a fatura do Ourocard vira dia 5, me avise 3 dias antes` |
 | Remover cartão | `remover o cartão Ourocard` |
+| Definir orçamento | `limite de 600 em delivery` |
+| Orçamento conjunto | `definir orçamento de 1500 para aluguel, transporte e mercado` |
+| Orçamento conjunto nomeado | `orçamento Essenciais de 1500 para aluguel, transporte e mercado` |
+| Consultar orçamentos | `meus orçamentos` |
+| Remover orçamento | `remover limite de delivery` |
 | Consultar outro mês | `resumo do mês passado` |
 
 | Comando | Função |
 |---|---|
 | `/resumo` | Análise do mês atual |
+| `/orcamentos` | Limites e gastos por categoria |
 | `/investimentos` | Posição e rendimento |
 | `/cartoes` | Próximas viradas |
 | `/apagar` | Apaga o último lançamento |
@@ -163,13 +170,16 @@ Um *Cron Trigger* executa o Worker todos os dias às 12h UTC (9h de Brasília) p
 │   ├── categorias.js     # palavras-chave
 │   ├── lancamentos.js    # registro e exclusão
 │   ├── resumo.js         # análise mensal
+│   ├── orcamentos.js     # limites por categoria e alertas
 │   ├── investimentos.js  # carteira e CDI
 │   ├── cartoes.js        # faturas e alertas
 │   ├── telegram.js       # envio e configuração
 │   └── formato.js        # datas, moeda e barras
-├── schema.sql            # esquema consolidado (v3, instalações novas)
+├── schema.sql            # esquema consolidado (v5, instalações novas)
 ├── atualizacao.sql       # migração legada v1 → v2
 ├── atualizacao_v3.sql    # migração v2 → v3 (chaves, data e índices)
+├── atualizacao_v4.sql    # migração v3 → v4 (tabela orcamentos)
+├── atualizacao_v5.sql    # migração v4 → v5 (orçamentos conjuntos)
 ├── wrangler.jsonc        # configuração da Cloudflare
 └── package.json
 ```
@@ -180,6 +190,7 @@ Um *Cron Trigger* executa o Worker todos os dias às 12h UTC (9h de Brasília) p
 |---|---|
 | `lancamentos` | Tipo, valor, categoria, data, produto, chave normalizada, % do CDI e mensagem original |
 | `cartoes` | Nome, chave normalizada, dia da virada e antecedência |
+| `orcamentos` | Chave, rótulo, lista JSON de categorias e limite mensal em centavos |
 | `processadas` | Identificadores e data de processamento (limpos após 30 dias) |
 
 ## 🚀 Instalação
@@ -192,7 +203,7 @@ Contas no GitHub, na Cloudflare e no Telegram.
 
 1. **Bot:** no Telegram, converse com o `@BotFather`, envie `/newbot` e guarde o token.
 2. **Repositório:** faça um *fork* ou envie os arquivos para um repositório seu.
-3. **Banco:** na Cloudflare, crie um banco D1 chamado `gastos`. Para instalações novas, execute apenas `schema.sql` no Console. Para atualizar um banco existente da v2, execute apenas `atualizacao_v3.sql`.
+3. **Banco:** na Cloudflare, crie um banco D1 chamado `gastos`. Para instalações novas, execute apenas `schema.sql` no Console. Para atualizar um banco existente da v4, execute apenas `atualizacao_v5.sql` (ou `atualizacao_v4.sql` e depois `atualizacao_v5.sql` se vier da v3).
 4. **Configuração:** em `wrangler.jsonc`, informe o ID do seu banco.
 
    ```jsonc
@@ -244,6 +255,6 @@ Contas no GitHub, na Cloudflare e no Telegram.
 |---|---|
 | Build falha com `src/index.js was not found` | A pasta `src` precisa estar no repositório |
 | Bot não responde | Logs do Worker, `TELEGRAM_TOKEN` e a rota `/configurar` |
-| Erro ao registrar | Se `schema.sql` (novo) ou `atualizacao_v3.sql` (atualização da v2) foi executado |
+| Erro ao registrar ou usar orçamentos | Se `schema.sql` (novo) ou `atualizacao_v5.sql` (atualização da v4) foi executado |
 | Sem alertas | Linha `triggers` no `wrangler.jsonc` e cartão cadastrado |
 | "Taxa CDI indisponível" | A API do Banco Central não respondeu; tente mais tarde |
