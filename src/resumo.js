@@ -1,7 +1,7 @@
 // Análise mensal com porcentagem por área e status dos orçamentos.
 import { simplificar, icone, normalizarCategoria } from "./categorias.js";
 import { hojeBrasil, reais, dataBR, mesValido, mesDeslocado, porcento, barra, escapar, LINHA } from "./formato.js";
-import { todosOrcamentos } from "./orcamentos.js";
+import { todosOrcamentos, chavesDoOrcamento, statusOrcamento } from "./orcamentos.js";
 
 async function doMes(mes, env) {
   const inicio = `${mes}-01`;
@@ -31,7 +31,14 @@ export async function resumo(mes, env) {
     doMes(mesDeslocado(mes, -1), env),
     todosOrcamentos(env)
   ]);
-  const orcMap = new Map(orcamentos.map(o => [o.categoria_chave, o.limite_centavos]));
+
+  const orcIndividual = new Map();
+  const orcConjuntos = [];
+  for (const o of orcamentos) {
+    const chaves = chavesDoOrcamento(o);
+    if (chaves.length === 1) orcIndividual.set(chaves[0], o.limite_centavos);
+    else if (chaves.length > 1) orcConjuntos.push({ ...o, chaves });
+  }
 
   const { gasto = 0, receita = 0, investimento = 0, resgate = 0 } = atual.totais;
   if (!gasto && !receita && !investimento && !resgate) return `📭 Nenhum lançamento em ${dataBR(mes)}.`;
@@ -47,10 +54,20 @@ export async function resumo(mes, env) {
     for (const [nome, total] of atual.areas) {
       linhas.push(`${icone(nome)} ${escapar(nome)} — <b>${porcento(total, gasto)}</b>`);
       linhas.push(`<code>${barra(total, gasto)}</code> ${reais(total)}`);
-      const limite = orcMap.get(simplificar(nome));
+      const limite = orcIndividual.get(simplificar(nome));
       if (limite) {
         const status = total >= limite ? "🚨" : total * 5 >= limite * 4 ? "⚠️" : "🎯";
         linhas.push(`${status} Limite: ${reais(total)} / ${reais(limite)} (${porcento(total, limite)})`);
+      }
+    }
+
+    if (orcConjuntos.length) {
+      const gastosPorChave = new Map(atual.areas.map(([nome, total]) => [simplificar(nome), total]));
+      linhas.push("", "<b>Orçamentos conjuntos</b>");
+      for (const o of orcConjuntos) {
+        const totalConjunto = o.chaves.reduce((s, k) => s + (gastosPorChave.get(k) ?? 0), 0);
+        const status = statusOrcamento(totalConjunto, o.limite_centavos);
+        linhas.push(`${status} 🗂️ ${escapar(o.categoria)}: ${reais(totalConjunto)} / ${reais(o.limite_centavos)} (${porcento(totalConjunto, o.limite_centavos)})`);
       }
     }
 
