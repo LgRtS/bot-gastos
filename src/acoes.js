@@ -17,6 +17,8 @@ ${LINHA}
 
 <b>Orçamentos</b>
 <i>limite de 600 em delivery</i>
+<i>definir orçamento de 1500 para aluguel, transporte e mercado</i>
+<i>orçamento Essenciais de 1500 para aluguel, transporte e mercado</i>
 <i>meus orçamentos</i>
 <i>remover limite de delivery</i>
 
@@ -66,7 +68,7 @@ export async function executar(texto, id, env) {
     case "remover_cartao":     resposta = await removerCartao(pedido.cartao?.nome, env); break;
     case "salvar_orcamento":   resposta = await salvarOrcamento(pedido.orcamento, env); break;
     case "orcamentos":         resposta = await listarOrcamentos(pedido.mes, env); break;
-    case "remover_orcamento":  resposta = await removerOrcamento(pedido.orcamento?.categoria, env); break;
+    case "remover_orcamento":  resposta = await removerOrcamento(pedido.orcamento, env); break;
     case "apagar_ultimo":      resposta = await apagarUltimo(env); break;
     default:                   return `🤔 Não entendi.\n\n${AJUDA}`;
   }
